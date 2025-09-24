@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>문학정보고 룰렛</title>
+<style>
+  :root{
+    --bg:#0f3d8f; --bg2:#1a5fd0; --card:#0b2e6a; --light:#eaf4ff; --accent:#ffd54d; --danger:#ff5566;
+  }
+  html,body{height:100%;margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Apple SD Gothic Neo,Noto Sans KR,Malgun Gothic,sans-serif;background:radial-gradient(circle at 50% 35%, #2f6dd9 0%, #0e3279 70%, #071b43 100%);color:#fff}
+  .wrap{max-width:1100px;margin:0 auto;padding:20px}
+  h1{margin:8px 0 4px;font-weight:800;letter-spacing:-.02em}
+  .sub{opacity:.8;margin:0 0 14px}
+  .stage{position:relative;display:grid;grid-template-columns:1.1fr .9fr;gap:18px;align-items:center}
+  canvas{width:100%;height:auto;background:transparent;display:block}
+  .pointer{position:absolute;left:calc(50% - 18px);top:-6px;width:0;height:0;border-left:18px solid transparent;border-right:18px solid transparent;border-bottom:28px solid var(--accent);filter:drop-shadow(0 3px 6px rgba(0,0,0,.35))}
+  .panel{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15);border-radius:16px;padding:16px 16px 12px;backdrop-filter: blur(3px);}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .btn{cursor:pointer;border:0;border-radius:999px;padding:14px 22px;font-weight:800;background:linear-gradient(180deg,#ffda64,#ffb300);color:#222;box-shadow:0 8px 18px rgba(0,0,0,.35);}
+  .btn:disabled{opacity:.6;cursor:not-allowed}
+  .pill{border-radius:999px;padding:6px 10px;background:rgba(255,255,255,.12);font-size:12px}
+  .log{height:220px;overflow:auto;background:rgba(0,0,0,.25);border-radius:12px;padding:10px;font-size:14px;line-height:1.55}
+  .log b{color:#fff}
+  .badge{display:inline-block;font-weight:800;padding:2px 8px;border-radius:999px}
+  .b1{background:#ffeb3b;color:#222}
+  .b2{background:#b2ff59;color:#223}
+  .b3{background:#80d8ff;color:#123}
+  .b4{background:#b388ff}
+  .b5{background:#ff8a80}
+  .bx{background:#90a4ae}
+  .bm{background:#64b5f6}
+  .meter{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:10px}
+  .meter .card{background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:10px}
+  .card h4{margin:0 0 6px}
+  .mini{height:8px;background:rgba(255,255,255,.15);border-radius:999px;overflow:hidden}
+  .mini > i{display:block;height:100%;background:linear-gradient(90deg,#fff,#ffd54d);width:0%}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111c;border:1px solid #ffffff2a;color:#fff;padding:12px 16px;border-radius:12px;backdrop-filter:blur(4px);box-shadow:0 10px 26px rgba(0,0,0,.45);opacity:0;pointer-events:none}
+  .toast.show{opacity:1;animation:fade 2.2s ease both}
+  @keyframes fade{0%{opacity:0;transform:translate(-50%,10px)}10%,85%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-6px)}}
+  /* confetti canvas overlays */
+  #fx,#halo{position:fixed;inset:0;pointer-events:none}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>문학정보고 룰렛</h1>
+    <p class="sub">2시간 당첨 제한을 지키면서 신나게 돌려보세요!</p>
+
+    <div class="stage">
+      <div class="panel" style="position:relative">
+        <div class="pointer"></div>
+        <canvas id="wheel" width="1000" height="1000" aria-label="roulette wheel"></canvas>
+        <div class="row" style="justify-content:center;margin-top:10px">
+          <button id="spinBtn" class="btn">🎡 돌리기</button>
+          <span id="status" class="pill">대기 중</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="row" style="justify-content:space-between">
+          <h3 style="margin:0">최근 결과</h3>
+          <button id="resetCap" class="pill" title="당첨 제한 데이터 삭제">제한 초기화</button>
+        </div>
+        <div id="log" class="log"></div>
+
+        <div class="meter">
+          <div class="card"><h4>1등(2h 1회)</h4><div class="mini"><i id="m1"></i></div></div>
+          <div class="card"><h4>2등(2h 3회)</h4><div class="mini"><i id="m2"></i></div></div>
+          <div class="card"><h4>3등(2h 5회)</h4><div class="mini"><i id="m3"></i></div></div>
+          <div class="card"><h4>4등(2h 7회)</h4><div class="mini"><i id="m4"></i></div></div>
+          <div class="card"><h4>5등(2h 10회)</h4><div class="mini"><i id="m5"></i></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <canvas id="fx"></canvas>
+  <canvas id="halo"></canvas>
+  <div id="toast" class="toast"></div>
+
+<script>
+/* ------------ 데이터 구성 (36칸) ------------- */
+const slices = [];
+const pushMany = (label, kind, count) => { for(let i=0;i<count;i++) slices.push({label,kind}); };
+// 등수별 칸수: 1,2,3,4,5 / 꽝 3 / 문학정보고 18
+pushMany("1등", "r1", 1);
+pushMany("2등", "r2", 2);
+pushMany("3등", "r3", 3);
+pushMany("4등", "r4", 4);
+pushMany("5등", "r5", 5);
+pushMany("꽝", "fail", 3);
+pushMany("문학정보고등학교", "munhak", 18);
+
+// 색상 매핑
+const colors = {
+  r1:"#ffe066", r2:"#b9f6ca", r3:"#80d8ff", r4:"#b388ff", r5:"#ff8a80",
+  fail:"#90a4ae", munhak:"#64b5f6"
+};
+const badges = {
+  r1:"b1", r2:"b2", r3:"b3", r4:"b4", r5:"b5", fail:"bx", munhak:"bm"
+};
+
+// 2시간 제한(밀리초)
+const LIMIT_MS = 2*60*60*1000;
+const caps = { r1:1, r2:3, r3:5, r4:7, r5:10 };
+function loadCaps(){
+  const raw = localStorage.getItem("munhak_caps");
+  let data = raw ? JSON.parse(raw) : {r1:[],r2:[],r3:[],r4:[],r5:[]};
+  // 만료 제거
+  const now = Date.now();
+  for(const k of Object.keys(data)){
+    data[k] = data[k].filter(t => now - t < LIMIT_MS);
+  }
+  localStorage.setItem("munhak_caps", JSON.stringify(data));
+  return data;
+}
+function saveCaps(data){ localStorage.setItem("munhak_caps", JSON.stringify(data)); }
+function canWin(kind){
+  if(!caps[kind]) return true;
+  const d = loadCaps();
+  return d[kind].length < caps[kind];
+}
+function recordWin(kind){
+  if(!caps[kind]) return;
+  const d = loadCaps();
+  d[kind].push(Date.now());
+  saveCaps(d);
+}
+
+/* ------------ 룰렛 그리기 ------------- */
+const canvas = document.getElementById("wheel");
+const ctx = canvas.getContext("2d");
+const W = canvas.width, H = canvas.height;
+const cx = W/2, cy = H/2, rOuter = W*0.46, rInner = W*0.10;
+const anglePer = (2*Math.PI)/slices.length;
+
+function drawWheel(rotation=0){
+  ctx.clearRect(0,0,W,H);
+
+  // 외곽 링
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rotation);
+  slices.forEach((s, i)=>{
+    const start = i*anglePer, end = start + anglePer;
+
+    // 섹터
+    ctx.beginPath();
+    ctx.moveTo(0,0);
+    ctx.arc(0,0,rOuter,start,end,false);
+    ctx.closePath();
+    ctx.fillStyle = colors[s.kind] || "#fff";
+    ctx.fill();
+
+    // 경계선
+    ctx.strokeStyle = "rgba(0,0,0,.25)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // 라벨
+    ctx.save();
+    ctx.rotate(start + anglePer/2);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#03224f";
+    ctx.font = "bold " + Math.floor(W*0.035) + "px 'Noto Sans KR', sans-serif";
+    const text = s.label;
+    ctx.translate((rOuter + rInner)/2, 0);
+    ctx.rotate(Math.PI/2);
+    // 텍스트 배경 하이라이트
+    ctx.fillStyle = "rgba(255,255,255,.85)";
+    const tw = ctx.measureText(text).width + 18;
+    const th = Math.floor(W*0.045);
+    ctx.fillRect(-tw/2, -th/2+6, tw, th);
+    // 본문
+    ctx.fillStyle = "#061a3a";
+    ctx.font = "900 " + Math.floor(W*0.032) + "px 'Noto Sans KR', sans-serif";
+    ctx.fillText(text, 0, th/2);
+    ctx.restore();
+  });
+  // 허브
+  ctx.beginPath();
+  ctx.arc(0,0,rInner,0,Math.PI*2);
+  ctx.fillStyle="#0a2255"; ctx.fill();
+  ctx.lineWidth=6; ctx.strokeStyle="#ffdc6a"; ctx.stroke();
+
+  // 중앙 버튼 그림자
+  ctx.beginPath();
+  ctx.arc(0,0,rInner*0.65,0,Math.PI*2);
+  ctx.fillStyle="#ffd54d"; ctx.fill();
+  ctx.restore();
+
+  // 상단 타이틀(장식)
+  const grd = ctx.createRadialGradient(cx,cy,10,cx,cy,rOuter+50);
+  grd.addColorStop(0,"rgba(255,255,255,.08)");
+  grd.addColorStop(1,"transparent");
+  ctx.fillStyle = grd;
+  ctx.beginPath(); ctx.arc(cx,cy,rOuter+50,0,Math.PI*2); ctx.fill();
+}
+drawWheel();
+
+/* ------------ 회전/결과 ------------- */
+const spinBtn = document.getElementById("spinBtn");
+const statusEl = document.getElementById("status");
+const logEl = document.getElementById("log");
+const toast = document.getElementById("toast");
+
+function toastShow(msg){
+  toast.textContent = msg;
+  toast.classList.remove("show");
+  // 강제 리플로우
+  void toast.offsetWidth;
+  toast.classList.add("show");
+}
+
+function pickAllowedSlice(){
+  // caps를 고려해 100회 내 재시도
+  for(let attempt=0;attempt<100;attempt++){
+    const idx = Math.floor(Math.random()*slices.length);
+    const s = slices[idx];
+    if (caps[s.kind] && !canWin(s.kind)) continue; // 제한 초과 → 재추첨
+    return {idx,s};
+  }
+  // 전부 제한이면 문학/꽝 우선
+  const safe = slices
+    .map((s,idx)=>({idx,s}))
+    .filter(x=>!caps[x.s.kind]);
+  return safe.length? safe[Math.floor(Math.random()*safe.length)] : {idx:0,s:slices[0]};
+}
+
+let animating=false;
+function spin(){
+  if(animating) return;
+  animating=true; spinBtn.disabled=true; statusEl.textContent="섞는 중…";
+
+  const {idx, s} = pickAllowedSlice();
+
+  // 목표 각도: 포인터(상단) 기준 해당 섹터의 중앙이 멈추게
+  const stopAngle = (3*Math.PI/2) - (idx*anglePer + anglePer/2);
+  const turns = 6 + Math.random()*2; // 6~8바퀴
+  const target = stopAngle + turns*2*Math.PI;
+
+  const dur = 4800 + Math.random()*600; // 가속→감속
+  const start = performance.now();
+  const startRot = 0;
+
+  function easeOutCubic(t){ return 1 - Math.pow(1-t,3); }
+
+  (function frame(now){
+    const p = Math.min(1,(now-start)/dur);
+    const eased = easeOutCubic(p);
+    const rot = startRot + target*eased;
+    drawWheel(rot);
+    if(p<1){ requestAnimationFrame(frame); }
+    else {
+      finishResult(idx, s);
+      animating=false; spinBtn.disabled=false;
+    }
+  })(performance.now());
+}
+
+spinBtn.addEventListener("click", spin);
+
+/* ------------ 결과 처리 ------------- */
+function finishResult(idx, s){
+  // 기록/제한 반영
+  if(caps[s.kind]) recordWin(s.kind);
+  updateMeters();
+
+  const badgeCls = badges[s.kind] || "bm";
+  const time = new Date().toLocaleTimeString('ko-KR',{hour12:false});
+  let msg, congrats;
+
+  switch(s.kind){
+    case "r1":
+      msg = "🎉 축하합니다! 1등 당첨!";
+      congrats = "최고의 행운의 주인공! 멋진 하루 되세요!";
+      fanfare(); confetti();
+      break;
+    case "r2": msg="2등 당첨!"; congrats="아주 근사해요!"; break;
+    case "r3": msg="3등 당첨!"; congrats="꾸준한 행운이 따라요!"; break;
+    case "r4": msg="4등 당첨!"; congrats="좋은 흐름 유지 중!"; break;
+    case "r5": msg="5등 당첨!"; congrats="기분 좋은 보너스!"; break;
+    case "fail": msg="앗, 꽝!"; congrats="다음 기회에 다시 도전!"; break;
+    case "munhak": msg="문학정보고등학교"; congrats="당신의 꿈을 응원합니다"; break;
+  }
+
+  statusEl.textContent = msg;
+  toastShow(congrats);
+
+  logEl.innerHTML =
+    `<div><b>${time}</b> — <span class="badge ${badgeCls}">${s.label}</span> ${congrats}</div>` +
+    logEl.innerHTML;
+}
+
+/* ------------ 미터(제한 현황) ------------- */
+function updateMeters(){
+  const d = loadCaps();
+  const pct = (k,limit)=> Math.min(100, Math.round((d[k].length/limit)*100));
+  document.getElementById("m1").style.width = pct("r1",caps.r1)+"%";
+  document.getElementById("m2").style.width = pct("r2",caps.r2)+"%";
+  document.getElementById("m3").style.width = pct("r3",caps.r3)+"%";
+  document.getElementById("m4").style.width = pct("r4",caps.r4)+"%";
+  document.getElementById("m5").style.width = pct("r5",caps.r5)+"%";
+}
+updateMeters();
+
+document.getElementById("resetCap").addEventListener("click", ()=>{
+  localStorage.removeItem("munhak_caps");
+  updateMeters();
+  toastShow("2시간 제한 데이터 초기화 완료");
+});
+
+/* ------------ 1등 효과: 빵빠레 + 폭죽 ------------- */
+// 간단 WebAudio 빵빠레 (MP3 없이)
+let audioCtx;
+function fanfare(){
+  if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+  const ctx = audioCtx;
+  const t0 = ctx.currentTime;
+  // 코드 진행: C -> G -> C (짧게)
+  const notes = [261.63, 392.00, 523.25, 659.25];
+  notes.forEach((f,i)=>{
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type="square"; o.frequency.value=f;
+    g.gain.value=0.0001;
+    o.connect(g).connect(ctx.destination);
+    o.start(t0 + i*0.12);
+    g.gain.exponentialRampToValueAtTime(0.5, t0 + i*0.12 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + i*0.12 + 0.28);
+    o.stop(t0 + i*0.12 + 0.3);
+  });
+}
+
+// 컨페티/폭죽
+function confetti(){
+  const c = document.getElementById("fx");
+  const ctx = c.getContext("2d");
+  c.width = innerWidth; c.height = innerHeight;
+
+  const pieces = Array.from({length: 180}).map(()=>({
+    x: Math.random()*c.width,
+    y: -20 - Math.random()*c.height*0.3,
+    r: 4 + Math.random()*6,
+    vx: -2 + Math.random()*4,
+    vy: 2 + Math.random()*3,
+    a: Math.random()*Math.PI*2,
+    va: -0.2 + Math.random()*0.4,
+    color: `hsl(${Math.random()*360},95%,60%)`,
+    life: 90 + Math.random()*40
+  }));
+
+  let tick=0;
+  (function anim(){
+    ctx.clearRect(0,0,c.width,c.height);
+    pieces.forEach(p=>{
+      p.x += p.vx; p.y += p.vy; p.a += p.va; p.vy += 0.03;
+      ctx.save();
+      ctx.translate(p.x,p.y);
+      ctx.rotate(p.a);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.r/2,-p.r/2,p.r,p.r);
+      ctx.restore();
+    });
+    tick++;
+    if(tick<160) requestAnimationFrame(anim);
+    else ctx.clearRect(0,0,c.width,c.height);
+  })();
+
+  // 중앙 할로 효과
+  const halo = document.getElementById("halo");
+  const hctx = halo.getContext("2d");
+  halo.width=innerWidth; halo.height=innerHeight;
+  let a=0;
+  (function glow(){
+    hctx.clearRect(0,0,halo.width,halo.height);
+    const grd = hctx.createRadialGradient(halo.width/2, halo.height*0.35, 10, halo.width/2, halo.height*0.35, 220+a*1.8);
+    grd.addColorStop(0, `rgba(255,255,255,${0.25 - a*0.002})`);
+    grd.addColorStop(1, "rgba(255,255,255,0)");
+    hctx.fillStyle = grd;
+    hctx.fillRect(0,0,halo.width,halo.height);
+    a++;
+    if(a<80) requestAnimationFrame(glow);
+    else hctx.clearRect(0,0,halo.width,halo.height);
+  })();
+}
+
+</script>
+</body>
+</html>
